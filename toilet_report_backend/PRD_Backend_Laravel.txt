@@ -1,0 +1,863 @@
+PRD - Backend API
+Sistem Pelaporan Kondisi Toilet Kampus
+
+Dokumen
+Product Requirements Document (PRD)
+Komponen
+Backend REST API
+Framework
+Laravel 13 (PHP 8.2+)
+Database
+MySQL 8.0+
+Auth
+Laravel Sanctum
+Versi
+1.0.0
+Tanggal
+Juni 2025
+Target Dev
+VS Code + GitHub Copilot
+
+
+1. Gambaran Umum Sistem
+Sistem Pelaporan Kondisi Toilet Kampus adalah REST API berbasis Laravel 13 yang menjadi backbone untuk aplikasi mobile Flutter. API ini mengelola autentikasi multi-role, pelaporan kerusakan toilet, manajemen penanganan oleh petugas, serta statistik dan notifikasi real-time.
+
+1.1 Tujuan Sistem
+Menyediakan REST API yang aman dan scalable untuk aplikasi mobile
+Mengelola autentikasi multi-role: Admin, Petugas, Mahasiswa, Dosen
+Memproses laporan kondisi toilet beserta foto dokumentasi
+Mengelola workflow status laporan: Pending → Diproses → Selesai
+Menyediakan statistik dan dashboard data real-time
+Mengirim notifikasi push ke pengguna terkait
+
+1.2 Tech Stack
+Runtime
+PHP 8.2+
+Framework
+Laravel 13
+Database
+MySQL 8.0+
+Auth
+Laravel Sanctum (Token-based)
+Storage
+Laravel Storage (local/S3)
+Queue
+Laravel Queue (database driver)
+API Format
+JSON REST API
+Testing
+PHPUnit / Pest
+
+2. Struktur Database
+2.1 Tabel: users
+Kolom
+Tipe
+Nullable
+Keterangan
+id
+BIGINT UNSIGNED
+NO
+Primary key, auto increment
+name
+VARCHAR(255)
+NO
+Nama lengkap pengguna
+email
+VARCHAR(255)
+NO
+Email unik pengguna
+password
+VARCHAR(255)
+NO
+Password ter-hash (bcrypt)
+role
+ENUM
+NO
+admin | petugas | mahasiswa | dosen
+nim_nip
+VARCHAR(50)
+YES
+NIM (mahasiswa) atau NIP (dosen/petugas)
+phone
+VARCHAR(20)
+YES
+Nomor telepon
+avatar
+VARCHAR(255)
+YES
+Path foto profil
+is_active
+BOOLEAN
+NO
+Status aktif akun (default: true)
+email_verified_at
+TIMESTAMP
+YES
+Waktu verifikasi email
+fcm_token
+TEXT
+YES
+Firebase token untuk push notifikasi
+remember_token
+VARCHAR(100)
+YES
+Token remember me
+created_at
+TIMESTAMP
+YES
+Waktu dibuat
+updated_at
+TIMESTAMP
+YES
+Waktu diperbarui
+
+2.2 Tabel: toilets
+Kolom
+Tipe
+Nullable
+Keterangan
+id
+BIGINT UNSIGNED
+NO
+Primary key, auto increment
+name
+VARCHAR(255)
+NO
+Nama toilet (misal: Toilet Lantai 2 Gedung A)
+building
+VARCHAR(255)
+NO
+Nama gedung
+floor
+VARCHAR(10)
+NO
+Lantai (1, 2, 3, dst)
+toilet_number
+VARCHAR(20)
+YES
+Nomor toilet
+type
+ENUM
+NO
+pria | wanita | umum
+condition
+ENUM
+NO
+baik | rusak_ringan | rusak_berat
+status
+ENUM
+NO
+aktif | nonaktif | dalam_perbaikan
+description
+TEXT
+YES
+Keterangan kondisi toilet
+photo
+VARCHAR(255)
+YES
+Path foto toilet
+latitude
+DECIMAL(10,8)
+YES
+Koordinat latitude
+longitude
+DECIMAL(11,8)
+YES
+Koordinat longitude
+created_at
+TIMESTAMP
+YES
+Waktu dibuat
+updated_at
+TIMESTAMP
+YES
+Waktu diperbarui
+
+2.3 Tabel: damage_categories
+Kolom
+Tipe
+Nullable
+Keterangan
+id
+BIGINT UNSIGNED
+NO
+Primary key, auto increment
+name
+VARCHAR(255)
+NO
+Nama kategori kerusakan
+description
+TEXT
+YES
+Deskripsi kategori
+icon
+VARCHAR(100)
+YES
+Nama ikon kategori
+is_active
+BOOLEAN
+NO
+Status aktif kategori
+created_at
+TIMESTAMP
+YES
+Waktu dibuat
+updated_at
+TIMESTAMP
+YES
+Waktu diperbarui
+
+2.4 Tabel: reports
+Kolom
+Tipe
+Nullable
+Keterangan
+id
+BIGINT UNSIGNED
+NO
+Primary key, auto increment
+report_code
+VARCHAR(20)
+NO
+Kode laporan unik (RPT-YYYYMMDD-XXXX)
+user_id
+BIGINT UNSIGNED
+NO
+FK ke tabel users (pelapor)
+toilet_id
+BIGINT UNSIGNED
+NO
+FK ke tabel toilets
+category_id
+BIGINT UNSIGNED
+NO
+FK ke tabel damage_categories
+title
+VARCHAR(255)
+NO
+Judul laporan
+description
+TEXT
+NO
+Deskripsi detail kerusakan
+status
+ENUM
+NO
+pending | diproses | selesai | ditolak
+priority
+ENUM
+NO
+rendah | sedang | tinggi
+handled_by
+BIGINT UNSIGNED
+YES
+FK ke users (petugas yang menangani)
+handled_at
+TIMESTAMP
+YES
+Waktu mulai ditangani
+completed_at
+TIMESTAMP
+YES
+Waktu selesai ditangani
+handler_notes
+TEXT
+YES
+Catatan dari petugas
+rejection_reason
+TEXT
+YES
+Alasan penolakan jika ditolak
+created_at
+TIMESTAMP
+YES
+Waktu laporan dibuat
+updated_at
+TIMESTAMP
+YES
+Waktu laporan diperbarui
+
+2.5 Tabel: report_photos
+Kolom
+Tipe
+Nullable
+Keterangan
+id
+BIGINT UNSIGNED
+NO
+Primary key, auto increment
+report_id
+BIGINT UNSIGNED
+NO
+FK ke tabel reports
+photo_path
+VARCHAR(255)
+NO
+Path file foto
+photo_type
+ENUM
+NO
+before | after (sebelum/sesudah perbaikan)
+uploaded_by
+BIGINT UNSIGNED
+NO
+FK ke users (uploader)
+created_at
+TIMESTAMP
+YES
+Waktu upload
+
+2.6 Tabel: notifications
+Kolom
+Tipe
+Nullable
+Keterangan
+id
+BIGINT UNSIGNED
+NO
+Primary key, auto increment
+user_id
+BIGINT UNSIGNED
+NO
+FK ke users (penerima notifikasi)
+report_id
+BIGINT UNSIGNED
+YES
+FK ke reports (opsional)
+type
+VARCHAR(100)
+NO
+Tipe notifikasi (report_updated, dll)
+title
+VARCHAR(255)
+NO
+Judul notifikasi
+message
+TEXT
+NO
+Isi pesan notifikasi
+is_read
+BOOLEAN
+NO
+Status sudah dibaca (default: false)
+read_at
+TIMESTAMP
+YES
+Waktu dibaca
+created_at
+TIMESTAMP
+YES
+Waktu dibuat
+
+2.7 Tabel: personal_access_tokens
+Dikelola otomatis oleh Laravel Sanctum. Menyimpan token autentikasi setiap sesi login pengguna.
+Kolom
+Tipe
+Nullable
+Keterangan
+id
+BIGINT UNSIGNED
+NO
+Primary key
+tokenable_type
+VARCHAR(255)
+NO
+Model yang memiliki token
+tokenable_id
+BIGINT UNSIGNED
+NO
+ID pemilik token
+name
+VARCHAR(255)
+NO
+Nama token (misal: mobile_app)
+token
+VARCHAR(64)
+NO
+Hash token SHA256
+abilities
+TEXT
+YES
+Kemampuan/scope token (JSON)
+last_used_at
+TIMESTAMP
+YES
+Waktu terakhir digunakan
+expires_at
+TIMESTAMP
+YES
+Waktu kadaluarsa token
+created_at
+TIMESTAMP
+YES
+Waktu dibuat
+updated_at
+TIMESTAMP
+YES
+Waktu diperbarui
+
+3. Dokumentasi API Endpoint
+Base URL: https://api.domain.com/api/v1
+Format Response: JSON | Content-Type: application/json
+Auth Header: Authorization: Bearer {token}
+
+3.1 Authentication
+Method
+Endpoint
+Deskripsi
+Auth
+POST
+/auth/register
+Registrasi pengguna baru
+Public
+POST
+/auth/login
+Login dan dapatkan token
+Public
+POST
+/auth/logout
+Logout dan hapus token
+Required
+GET
+/auth/me
+Ambil data profil user aktif
+Required
+PUT
+/auth/profile
+Update data profil
+Required
+POST
+/auth/change-password
+Ganti password
+Required
+POST
+/auth/avatar
+Upload foto profil
+Required
+
+3.2 Manajemen Toilet
+Method
+Endpoint
+Deskripsi
+Auth
+GET
+/toilets
+List semua toilet (filter & search)
+Required
+GET
+/toilets/{id}
+Detail satu toilet
+Required
+POST
+/toilets
+Tambah toilet baru
+Admin
+PUT
+/toilets/{id}
+Update data toilet
+Admin
+DELETE
+/toilets/{id}
+Hapus toilet
+Admin
+POST
+/toilets/{id}/photo
+Upload foto toilet
+Admin
+GET
+/toilets/{id}/reports
+List laporan toilet tertentu
+Admin|Petugas
+PATCH
+/toilets/{id}/condition
+Update kondisi toilet
+Admin|Petugas
+
+3.3 Laporan Kerusakan
+Method
+Endpoint
+Deskripsi
+Auth
+GET
+/reports
+List laporan (filter by status, toilet, dll)
+Required
+POST
+/reports
+Buat laporan baru
+Mahasiswa|Dosen
+GET
+/reports/{id}
+Detail laporan
+Required
+PATCH
+/reports/{id}/status
+Update status laporan
+Petugas|Admin
+DELETE
+/reports/{id}
+Hapus laporan
+Admin
+POST
+/reports/{id}/photos
+Upload foto laporan
+Required
+GET
+/reports/{id}/photos
+List foto laporan
+Required
+GET
+/reports/my
+Laporan milik user aktif
+Required
+GET
+/reports/history
+Riwayat laporan user aktif
+Required
+
+3.4 Kategori Kerusakan
+Method
+Endpoint
+Deskripsi
+Auth
+GET
+/categories
+List semua kategori
+Required
+POST
+/categories
+Tambah kategori baru
+Admin
+PUT
+/categories/{id}
+Update kategori
+Admin
+DELETE
+/categories/{id}
+Hapus kategori
+Admin
+
+3.5 Manajemen Pengguna (Admin)
+Method
+Endpoint
+Deskripsi
+Auth
+GET
+/admin/users
+List semua pengguna
+Admin
+POST
+/admin/users
+Tambah pengguna baru
+Admin
+GET
+/admin/users/{id}
+Detail pengguna
+Admin
+PUT
+/admin/users/{id}
+Update data pengguna
+Admin
+DELETE
+/admin/users/{id}
+Hapus pengguna
+Admin
+PATCH
+/admin/users/{id}/toggle
+Aktif/nonaktif akun
+Admin
+GET
+/admin/users/by-role/{role}
+Filter user by role
+Admin
+
+3.6 Notifikasi
+Method
+Endpoint
+Deskripsi
+Auth
+GET
+/notifications
+List notifikasi user aktif
+Required
+GET
+/notifications/unread-count
+Jumlah notifikasi belum dibaca
+Required
+PATCH
+/notifications/{id}/read
+Tandai notifikasi dibaca
+Required
+POST
+/notifications/read-all
+Tandai semua notifikasi dibaca
+Required
+DELETE
+/notifications/{id}
+Hapus notifikasi
+Required
+
+3.7 Dashboard & Statistik
+Method
+Endpoint
+Deskripsi
+Auth
+GET
+/dashboard/admin
+Data dashboard admin
+Admin
+GET
+/dashboard/petugas
+Data dashboard petugas
+Petugas
+GET
+/dashboard/mahasiswa
+Data dashboard mahasiswa
+Mahasiswa
+GET
+/dashboard/dosen
+Data dashboard dosen
+Dosen
+GET
+/statistics/reports
+Statistik laporan (by date, status)
+Admin
+GET
+/statistics/toilets
+Statistik kondisi toilet
+Admin
+GET
+/statistics/performance
+Statistik kinerja petugas
+Admin
+GET
+/reports/export
+Export laporan ke CSV/Excel
+Admin
+
+4. Format Response API
+4.1 Response Sukses
+{
+  "success": true,
+  "message": "Data berhasil diambil",
+  "data": { ... },
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 100
+  }
+}
+
+4.2 Response Error
+{
+  "success": false,
+  "message": "Pesan error",
+  "errors": {
+    "field": ["Pesan validasi"]
+  }
+}
+
+4.3 HTTP Status Codes
+200 OK
+Request berhasil
+201 Created
+Data berhasil dibuat
+400 Bad Request
+Request tidak valid
+401 Unauthorized
+Token tidak valid atau expired
+403 Forbidden
+Tidak memiliki akses (role)
+404 Not Found
+Data tidak ditemukan
+422 Unprocessable
+Validasi gagal
+500 Server Error
+Kesalahan server internal
+
+5. Struktur Folder Laravel
+app/
+Root aplikasi Laravel
+app/Http/Controllers/
+Semua controller API
+app/Http/Controllers/Auth/
+AuthController.php
+app/Http/Controllers/Admin/
+UserController, DashboardController
+app/Http/Controllers/Api/
+ToiletController, ReportController
+app/Http/Controllers/Api/
+CategoryController, NotificationController
+app/Http/Controllers/Api/
+StatisticsController, PhotoController
+app/Http/Middleware/
+RoleMiddleware.php, EnsureTokenIsValid.php
+app/Http/Requests/
+Form Request Validation classes
+app/Http/Resources/
+API Resource (JSON Transformer)
+app/Models/
+User.php, Toilet.php, Report.php
+app/Models/
+ReportPhoto.php, Notification.php, DamageCategory.php
+app/Services/
+ReportService.php, NotificationService.php
+app/Services/
+StatisticsService.php, FileUploadService.php
+app/Observers/
+ReportObserver.php (auto notifikasi)
+app/Policies/
+ReportPolicy.php, ToiletPolicy.php
+database/migrations/
+Semua file migrasi database
+database/seeders/
+UserSeeder, ToiletSeeder, CategorySeeder
+database/factories/
+Factory untuk testing
+routes/api.php
+Definisi semua route API
+config/sanctum.php
+Konfigurasi Sanctum
+storage/app/public/
+File upload (foto toilet & laporan)
+tests/Feature/
+Feature tests untuk setiap endpoint
+tests/Unit/
+Unit tests untuk service & model
+
+6. Middleware & Autentikasi
+6.1 Route Groups
+// Public routes
+Route::prefix('auth')->group(function () {
+    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/login', [AuthController::class, 'login']);
+});
+
+// Protected routes - semua role
+Route::middleware('auth:sanctum')->group(function () {
+    // ... routes yang butuh login
+});
+
+// Admin only
+Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    // ... admin routes
+});
+
+6.2 Role Permission Matrix
+Fitur/Aksi
+Admin
+Petugas
+Mahasiswa
+Dosen
+Kelola Pengguna
+✓
+✗
+✗
+✗
+Kelola Toilet
+✓
+Parsial
+✗
+✗
+Buat Laporan
+✗
+✗
+✓
+✓
+Update Status Laporan
+✓
+✓
+✗
+✗
+Upload Foto Perbaikan
+✗
+✓
+✓
+✓
+Lihat Semua Laporan
+✓
+✓
+Milik
+Milik
+Dashboard Statistik
+✓
+Terbatas
+✗
+✗
+Export Data
+✓
+✗
+✗
+✗
+
+7. Validasi & Business Rules
+7.1 Register User
+name: required, string, max:255
+email: required, email, unique:users
+password: required, min:8, confirmed
+role: required, in:admin,petugas,mahasiswa,dosen
+nim_nip: required jika role mahasiswa/dosen
+
+7.2 Buat Laporan
+toilet_id: required, exists:toilets,id
+category_id: required, exists:damage_categories,id
+title: required, string, max:255
+description: required, string, min:20
+priority: required, in:rendah,sedang,tinggi
+photos: optional, array, max:5 file
+photos.*: image, mimes:jpg,png,jpeg, max:5120 (5MB)
+
+7.3 Update Status Laporan
+status: required, in:pending,diproses,selesai,ditolak
+handler_notes: required jika status=selesai
+rejection_reason: required jika status=ditolak
+Hanya petugas yang di-assign atau admin yang bisa update
+
+7.4 Upload Foto
+Maksimal 5 foto per laporan
+Format: JPG, PNG, JPEG
+Ukuran maksimal: 5MB per foto
+Foto dikompresi otomatis ke max 1920px width
+Disimpan di storage/app/public/reports/{id}/
+
+8. Sistem Notifikasi
+8.1 Trigger Notifikasi
+Laporan Baru Masuk
+Semua petugas mendapat notifikasi
+Status → Diproses
+Pelapor (mahasiswa/dosen) mendapat notifikasi
+Status → Selesai
+Pelapor mendapat notifikasi + foto bukti
+Status → Ditolak
+Pelapor mendapat notifikasi + alasan
+Laporan Prioritas Tinggi
+Admin mendapat notifikasi immediate
+
+8.2 Implementasi
+Notifikasi in-app disimpan ke tabel notifications
+Push notification via Firebase Cloud Messaging (FCM)
+FCM token disimpan di kolom fcm_token tabel users
+Event-driven via Laravel Observer pada model Report
+Queue job untuk pengiriman FCM agar tidak blocking
+
+9. Urutan Migrasi Database
+Jalankan migrasi berikut secara berurutan:
+
+php artisan migrate (akan membuat semua tabel)
+php artisan db:seed --class=RoleSeeder
+php artisan db:seed --class=DamageCategorySeeder
+php artisan db:seed --class=UserSeeder (akun default)
+php artisan db:seed --class=ToiletSeeder (data contoh)
+
+9.1 Akun Default Seeder
+Admin
+admin@kampus.ac.id | password: Admin@123
+Petugas
+petugas@kampus.ac.id | password: Petugas@123
+Mahasiswa
+mhs@kampus.ac.id | password: Mahasiswa@123
+Dosen
+dosen@kampus.ac.id | password: Dosen@123
+
+
+PRD Backend API — Sistem Pelaporan Kondisi Toilet Kampus v1.0.0
